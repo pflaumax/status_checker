@@ -12,7 +12,6 @@ Telegram bot that monitors services, website, and system health on a Raspberry P
 🌐 pflaumax.dev  ✅
 🤖 hp-bot  ✅
 🤖 funko-bot  ✅
-🤖 sprout-bot  ✅
 📝 Joplin  ✅
 🐳 Containers  ✅ 4/4
 🛡 Pi-hole  ✅
@@ -70,7 +69,7 @@ The Joplin, container and Pi-hole rows only appear when those features are confi
   written by `reiberry-rbi-backup/scripts/weekly-clone.sh`; empty disables it. Use its
   `/dev/disk/by-id/` path, not `/dev/sdX`: the letters swap between boots
 - DB dumps: age of the newest file in each `DUMP_DIRS` directory (the nightly
-  dumps of the site, Joplin and sprout). ⚠️ and one alert a day once any is older
+  dumps of the site and Joplin). ⚠️ and one alert a day once any is older
   than `DUMP_MAX_HOURS` (26) or missing. Empty `DUMP_DIRS` disables it
 - Off-site backup: the last run of `reiberry-rbi-backup/scripts/restic-backup.sh`,
   read from `RESTIC_STATE`. ⚠️ and one alert a day when the run failed, when it
@@ -213,7 +212,7 @@ taking the file down with it.
 
 `status_checker.py` runs on a schedule and sends alerts when:
 
-- A service (`hp-bot`, `funko-bot`, `sprout-bot`) is down
+- A service (`hp-bot`, `funko-bot`) is down
 - `pflaumax.dev` is not responding
 - CPU temperature ≥ 85°C (Pi 5 throttle point)
 - The fan reads 0 RPM while the CPU is at `FAN_ALERT_TEMP` (50°C) or above, twice, 5 seconds apart

@@ -283,8 +283,8 @@ if DUMPS_ENABLED:
             send_message(
                 f"🗄 <b>Database dumps older than {DUMP_MAX_HOURS:.0f}h</b>\n\n"
                 f"{listed}\n\n"
-                "Check <code>journalctl -t website-db-backup</code>, <code>-t joplin-backup</code>\n"
-                "and <code>-t sprout-db-backup</code> on the Pi.\n"
+                "Check <code>journalctl -t website-db-backup</code> and <code>-t joplin-backup</code>\n"
+                "on the Pi.\n"
                 f"🕐 {now}"
             )
             _mark_alerted(state, "dumps")

@@ -196,7 +196,7 @@ An old clone is expected, so the reminder is phrased as one and uses the normal
 ### Database dumps and the heartbeat
 
 The dump scripts (`reiberry-rbi-backup/scripts/backup-website-db.sh`,
-`joplin-server/scripts/backup.sh`, `sprout/scripts/backup-db.sh`, 04:30-04:50)
+`joplin-server/scripts/backup.sh`, 04:30-04:40; `sprout` was removed from the Pi on 2026-12-01)
 log only to the journal, where a failure reaches nobody. `DUMP_DIRS`
 (`name=path` pairs) lists their directories, SD and HDD copies alike, and the
 cron pass alerts under `dumps` when the newest file in any of them is older than

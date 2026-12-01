@@ -27,7 +27,7 @@ BOT_TOKEN = _require("TELEGRAM_BOT_TOKEN")
 CHAT_ID = _require("TELEGRAM_CHAT_ID")
 WEBSITE_URL = _require("WEBSITE_URL")
 LAN_IP = config.get("LAN_IP", "192.168.1.100")
-SERVICES: list[str] = ["hp-bot", "funko-bot", "sprout-bot"]
+SERVICES: list[str] = ["hp-bot", "funko-bot"]
 
 PIHOLE_URL = (config.get("PIHOLE_URL") or "http://localhost:8080").rstrip("/")
 PIHOLE_PASSWORD = config.get("PIHOLE_PASSWORD") or ""
@@ -1425,8 +1425,8 @@ def _git_drift_line(status: GitDrift | None) -> str:
     return f"🔀 <b>Git checkouts:</b> ⚠️ {shown}"
 
 
-# Nightly database dumps from cron (04:30-04:50): the site's pg_dump, Joplin's
-# and sprout's SQLite copy. Each script only logs to the journal, where a failure
+# Nightly database dumps from cron (04:30-04:40): the site's SQLite copy and
+# Joplin's pg_dump. Each script only logs to the journal, where a failure
 # reaches nobody, so the age of the newest file in each directory is what tells.
 # DUMP_DIRS holds name=directory pairs, comma-separated; empty or absent disables it.
 DUMP_DIRS: dict[str, str] = {
