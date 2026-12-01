@@ -68,14 +68,38 @@ WATCH_DEVICES: dict[str, str] = {
 WATCH_SILENT_HOURS = float(config.get("WATCH_SILENT_HOURS", "30") or 30)
 WATCH_ENABLED = PIHOLE_ENABLED and bool(WATCH_DEVICES)
 
-# The drive holding /mnt/hdd. Empty disables SMART monitoring. Set it to a
-# /dev/disk/by-id/ path in .env: sdX letters swap between boots. smartctl needs
-# raw device access, hence sudo, and an absolute path because the bot's PATH
-# has no /usr/sbin.
-SMART_DEVICE = config.get("SMART_DEVICE", "/dev/sdb") or ""
+# smartctl needs raw device access, hence sudo, and an absolute path because the
+# bot's PATH has no /usr/sbin. Devices are /dev/disk/by-id/ paths: sdX letters
+# swap between boots.
 SMART_BIN = config.get("SMART_BIN") or "/usr/sbin/smartctl"
 SMART_TEMP_THRESHOLD = float(config.get("SMART_TEMP_THRESHOLD", "55") or 55)
-SMART_ENABLED = bool(SMART_DEVICE)
+
+
+class Disk(NamedTuple):
+    label: str
+    mount: str  # empty: the disk is not mounted on purpose
+    device: str  # empty: no SMART
+    dev_type: str  # smartctl -d, e.g. "sat" behind a USB bridge; empty: autodetect
+
+
+def _parse_disks(raw: str) -> list[Disk]:
+    """DISKS: label=mount|device[|type] entries, comma-separated."""
+    disks = []
+    for item in raw.split(","):
+        label, sep, rest = item.partition("=")
+        if not sep or not label.strip():
+            continue
+        parts = [x.strip() for x in rest.split("|")] + ["", ""]
+        disks.append(Disk(label.strip(), parts[0], parts[1], parts[2]))
+    return disks
+
+
+# Every disk the Pi should have. Without DISKS the bot watches what it watched
+# before 2026-12: /mnt/hdd, with SMART from SMART_DEVICE.
+SMART_DEVICE = config.get("SMART_DEVICE", "/dev/sdb") or ""
+DISKS: list[Disk] = _parse_disks(config.get("DISKS") or "") or [
+    Disk("HDD", "/mnt/hdd", SMART_DEVICE, "")
+]
 
 # Counters that should stay at zero for the life of a healthy drive. A drive
 # on its way out fills these in weeks before it stops working, which is the
@@ -632,30 +656,9 @@ def _fmt_gb(kb: int) -> str:
     return f"{kb / 1024 / 1024:.2f}G"
 
 
-def _get_disk_usage(path: str = "/mnt/hdd") -> str:
-    try:
-        import shutil
-
-        total, used, free = shutil.disk_usage(path)
-        pct = used / total * 100
-
-        def fmt(b: int) -> str:
-            gb = b / 1024**3
-            return f"{gb / 1024:.2f}T" if gb >= 1000 else f"{gb:.1f}G"
-
-        return f"{fmt(free)} free / {fmt(total)} ({pct:.0f}% used)"
-    except Exception:
-        return "N/A"
-
-
-def _get_disk_pct(path: str = "/mnt/hdd") -> float | None:
-    try:
-        import shutil
-
-        total, used, _ = shutil.disk_usage(path)
-        return used / total * 100
-    except Exception:
-        return None
+def _fmt_bytes(b: float) -> str:
+    gb = b / 1024**3
+    return f"{gb / 1024:.2f}T" if gb >= 1000 else f"{gb:.0f}G"
 
 
 def _get_cpu_temp() -> float | None:
@@ -753,9 +756,7 @@ def get_system_message() -> str:
         used = total - mem.get("MemAvailable", 0)
         lines.append(f"💾 <b>RAM:</b> {_fmt_gb(used)}/{_fmt_gb(total)}")
 
-    lines.append(f"💿 <b>HDD:</b> {_get_disk_usage()}")
-    if SMART_ENABLED:
-        lines.append(_smart_line(get_smart_status()))
+    lines.extend(_disk_line(r) for r in get_disk_reports())
     if ROOTFS_ENABLED:
         lines.append(_rootfs_line(get_rootfs_status()))
     if INTEGRITY_ENABLED:
@@ -795,9 +796,6 @@ def get_system_alerts() -> list[str]:
         load_15m = float(load_str.split()[2])
         if load_15m >= LOAD_THRESHOLD:
             alerts.append(f"⚠️ <b>CPU overloaded for 15m+!</b> (Load: {load_15m})")
-    disk_pct = _get_disk_pct()
-    if disk_pct is not None and disk_pct >= DISK_THRESHOLD:
-        alerts.append(f"💿 <b>Disk almost full!</b> {disk_pct:.0f}% used on /mnt/hdd")
     return alerts
 
 
@@ -1060,7 +1058,8 @@ def _speedhistory(args: str) -> str:
     return "\n".join(lines)
 
 
-# --- Drive health (SMART) ----------------------------------------------
+# --- Disks: space, SMART, head parking, SSD wear --------------------------
+# Every entry in DISKS gets one line in /system and its own alerts.
 
 
 class SmartStatus(NamedTuple):
@@ -1069,33 +1068,25 @@ class SmartStatus(NamedTuple):
     temp_c: float | None
     hours: int | None
     counters: dict[str, int]  # attribute name -> raw value
+    load_cycles: int | None = None  # head load/unload count, HDDs only
+    wear_pct: int | None = None  # SSD: 100 - normalised Wear_Leveling_Count
+    written_tb: float | None = None  # SSD: Total_LBAs_Written, 512-byte units
 
 
-def get_smart_status() -> SmartStatus:
+_SMART_UNAVAILABLE = SmartStatus(False, None, None, None, {})
+
+
+def get_smart_status(device: str, dev_type: str = "") -> SmartStatus:
     """Read the drive's own health log. Unavailable is not the same as unwell."""
-    if not SMART_ENABLED:
-        return SmartStatus(False, None, None, None, {})
+    if not device:
+        return _SMART_UNAVAILABLE
+    # -n standby leaves a sleeping drive asleep. Without it this check would
+    # spin the disk up on every cron run, wearing out the drive it protects.
+    cmd = ["sudo", "-n", SMART_BIN, "--json", "-H", "-A", "-n", "standby"]
+    if dev_type:
+        cmd += ["-d", dev_type]
     try:
-        r = subprocess.run(
-            # -n standby leaves a sleeping drive asleep. Without it this check
-            # would spin the disk up on every cron run, wearing out the drive
-            # it exists to protect.
-            [
-                "sudo",
-                "-n",
-                SMART_BIN,
-                "--json",
-                "-H",
-                "-A",
-                "-n",
-                "standby",
-                SMART_DEVICE,
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=30,
-        )
+        r = subprocess.run(cmd + [device], capture_output=True, text=True, check=False, timeout=30)
         data = json.loads(r.stdout) if r.stdout.strip() else {}
         # A sleeping drive reports nothing, and that is the desired outcome
         # here, so it must not be logged or treated as a failure.
@@ -1104,28 +1095,35 @@ def get_smart_status() -> SmartStatus:
             for m in (data.get("smartctl") or {}).get("messages") or []
         ).upper()
         if "STANDBY" in messages or "LOW-POWER" in messages:
-            return SmartStatus(False, None, None, None, {})
+            return _SMART_UNAVAILABLE
         # smartctl uses its exit code as a bitfield; bits 0-1 mean it could not
         # talk to the device at all, anything above that still yields output.
         if r.returncode & 0b11:
-            print(f"smartctl could not read {SMART_DEVICE}: {r.stderr.strip()}")
-            return SmartStatus(False, None, None, None, {})
+            print(f"smartctl could not read {device}: {r.stderr.strip()}")
+            return _SMART_UNAVAILABLE
     except Exception as e:
-        print(f"smartctl failed: {e}")
-        return SmartStatus(False, None, None, None, {})
+        print(f"smartctl failed on {device}: {e}")
+        return _SMART_UNAVAILABLE
 
     # No self-assessment means we learned nothing, which must not read as "OK".
     passed = (data.get("smart_status") or {}).get("passed")
     if not isinstance(passed, bool):
-        print(f"smartctl returned no health verdict for {SMART_DEVICE}")
-        return SmartStatus(False, None, None, None, {})
+        print(f"smartctl returned no health verdict for {device}")
+        return _SMART_UNAVAILABLE
 
     counters: dict[str, int] = {}
+    load_cycles = wear_pct = written_tb = None
     for attr in (data.get("ata_smart_attributes") or {}).get("table") or []:
         name = attr.get("name")
         raw = (attr.get("raw") or {}).get("value")
         if name in SMART_FAILURE_COUNTERS and isinstance(raw, int):
             counters[name] = raw
+        elif name == "Load_Cycle_Count" and isinstance(raw, int):
+            load_cycles = raw
+        elif name == "Wear_Leveling_Count" and isinstance(attr.get("value"), int):
+            wear_pct = max(0, 100 - attr["value"])
+        elif name == "Total_LBAs_Written" and isinstance(raw, int):
+            written_tb = raw * 512 / 1e12
 
     return SmartStatus(
         True,
@@ -1133,46 +1131,166 @@ def get_smart_status() -> SmartStatus:
         (data.get("temperature") or {}).get("current"),
         (data.get("power_on_time") or {}).get("hours"),
         counters,
+        load_cycles,
+        wear_pct,
+        written_tb,
     )
 
 
-def get_smart_alerts() -> list[str]:
-    """Problems worth waking someone for. Empty when the drive is fine."""
-    status = get_smart_status()
-    if not status.available:
-        return []  # unreadable SMART is not evidence of a failing drive
+# Head parking: a 2.5" HDD is rated for ~600,000 load/unload cycles. With APM 128
+# the HDD 2TB MSI parked ~2,400 times a day (2026-12-01) until APM 254 stopped it;
+# APM resets on power-up, so a growing count means the udev rule did not apply.
+LCC_MAX_PER_DAY = float(config.get("LCC_MAX_PER_DAY", "300") or 300)
+LCC_MIN_SPAN_H = 6  # shorter windows give a noisy rate
+LCC_KEEP_H = 48
+SSD_WEAR_ALERT = int(config.get("SSD_WEAR_ALERT", "80") or 80)
+
+# Per disk: SMART failure counters as first seen (a used disk can arrive with
+# old damage, the HDD 1TB Armor came with 72 reallocated sectors) and recent
+# Load_Cycle_Count samples. Only the cron pass writes it.
+DISK_HISTORY_FILE = Path(__file__).parent / ".disk_history.json"
+
+
+def _load_disk_history() -> dict[str, Any]:
+    try:
+        data = json.loads(DISK_HISTORY_FILE.read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_disk_history(history: dict[str, Any]) -> None:
+    tmp = DISK_HISTORY_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(history))
+    tmp.replace(DISK_HISTORY_FILE)
+
+
+class DiskReport(NamedTuple):
+    disk: Disk
+    mounted: bool | None  # None: no mount expected
+    usage: tuple[int, int, int] | None  # total, used, free
+    smart: SmartStatus
+    known: dict[str, int]  # counters accepted when the disk was first seen
+    lcc_per_day: float | None
+
+
+def get_disk_reports(record: bool = False) -> list[DiskReport]:
+    """One report per entry in DISKS. record=True (cron) updates the history."""
+    import os
+    import shutil
+
+    history = _load_disk_history()
+    now = time.time()
+    reports = []
+    for d in DISKS:
+        mounted = os.path.ismount(d.mount) if d.mount else None
+        usage = None
+        if mounted:
+            try:
+                usage = tuple(shutil.disk_usage(d.mount))
+            except OSError:
+                usage = None
+        smart = get_smart_status(d.device, d.dev_type)
+        h = history.setdefault(d.label, {})
+        known = h.setdefault("baseline", {})
+        samples = h.setdefault("lcc", [])
+        if smart.available:
+            for name, value in smart.counters.items():
+                known.setdefault(name, value)
+            if record and smart.load_cycles is not None:
+                samples.append([now, smart.load_cycles])
+        samples[:] = [x for x in samples if now - x[0] <= LCC_KEEP_H * 3600]
+        rate = None
+        if len(samples) >= 2 and samples[-1][0] - samples[0][0] >= LCC_MIN_SPAN_H * 3600:
+            span = samples[-1][0] - samples[0][0]
+            rate = (samples[-1][1] - samples[0][1]) / span * 86400
+        reports.append(DiskReport(d, mounted, usage, smart, dict(known), rate))
+    if record:
+        try:
+            _save_disk_history(history)
+        except OSError as e:
+            print(f"Could not save disk history: {e}")
+    return reports
+
+
+def _new_damage(r: DiskReport) -> list[tuple[str, int, int]]:
+    """(counter, now, accepted) for every failure counter above its baseline."""
+    return [
+        (name, r.smart.counters[name], r.known.get(name, 0))
+        for name in SMART_FAILURE_COUNTERS
+        if r.smart.counters.get(name, 0) > r.known.get(name, 0)
+    ]
+
+
+def get_disk_alerts(record: bool = False) -> list[str]:
+    """Problems worth waking someone for. Empty when every disk is fine."""
     alerts = []
-    if status.passed is False:
-        alerts.append("🚨 <b>Drive self-assessment FAILED</b> — replace it")
-    for name, label in SMART_FAILURE_COUNTERS.items():
-        count = status.counters.get(name, 0)
-        if count > 0:
-            alerts.append(f"💿 <b>{count} {label}</b> on {html.escape(SMART_DEVICE)}")
-    if status.temp_c is not None and status.temp_c >= SMART_TEMP_THRESHOLD:
-        alerts.append(f"🌡 <b>Drive at {status.temp_c:.0f}°C</b>")
+    for r in get_disk_reports(record):
+        name = html.escape(r.disk.label)
+        if r.mounted is False:
+            alerts.append(f"💿 <b>{name}</b>: {html.escape(r.disk.mount)} is not mounted")
+        if r.usage:
+            pct = r.usage[1] / r.usage[0] * 100
+            if pct >= DISK_THRESHOLD:
+                alerts.append(f"💿 <b>{name} almost full!</b> {pct:.0f}% used")
+        s = r.smart
+        if not s.available:
+            continue  # unreadable SMART is not evidence of a failing drive
+        if s.passed is False:
+            alerts.append(f"🚨 <b>{name}: self-assessment FAILED</b> — replace it")
+        for counter, now_v, was in _new_damage(r):
+            label = SMART_FAILURE_COUNTERS[counter]
+            alerts.append(f"💿 <b>{name}: {now_v} {label}</b> (was {was})")
+        if s.temp_c is not None and s.temp_c >= SMART_TEMP_THRESHOLD:
+            alerts.append(f"🌡 <b>{name} at {s.temp_c:.0f}°C</b>")
+        if r.lcc_per_day is not None and r.lcc_per_day > LCC_MAX_PER_DAY:
+            alerts.append(
+                f"🅿️ <b>{name} parks its heads {r.lcc_per_day:.0f} times a day</b>"
+                " — check APM (smartctl -g apm)"
+            )
+        if s.wear_pct is not None and s.wear_pct >= SSD_WEAR_ALERT:
+            alerts.append(f"💽 <b>{name} is {s.wear_pct}% worn</b>")
     return alerts
 
 
-def _smart_line(status: SmartStatus) -> str:
-    if not status.available:
-        return "🩺 <b>Disk health:</b> unavailable"
-    problems = []
-    if status.passed is False:
-        problems.append("FAILED")
-    problems += [
-        f"{status.counters[n]} {label}"
-        for n, label in SMART_FAILURE_COUNTERS.items()
-        if status.counters.get(n, 0) > 0
-    ]
-    if problems:
-        return f"🩺 <b>Disk health:</b> ⚠️ {', '.join(problems)}"
-    extra = []
-    if status.temp_c is not None:
-        extra.append(f"{status.temp_c:.0f}°C")
-    if status.hours is not None:
-        extra.append(f"{status.hours:,}h")
-    suffix = f" · {' · '.join(extra)}" if extra else ""
-    return f"🩺 <b>Disk health:</b> ✅ OK{suffix}"
+def _disk_line(r: DiskReport) -> str:
+    d, s = r.disk, r.smart
+    parts = []
+    problem = False
+    if r.mounted is None:
+        parts.append("not mounted (spare)")
+    elif not r.mounted:
+        parts.append(f"⚠️ {html.escape(d.mount)} not mounted")
+        problem = True
+    elif r.usage:
+        total, used, free = r.usage
+        pct = used / total * 100
+        parts.append(f"{_fmt_bytes(free)} free ({pct:.0f}%)")
+        problem |= pct >= DISK_THRESHOLD
+    if s.available:
+        if s.temp_c is not None:
+            parts.append(f"{s.temp_c:.0f}°C")
+        if s.passed is False:
+            parts.append("SMART FAILED")
+            problem = True
+        new = {c for c, _, _ in _new_damage(r)}
+        for counter, label in SMART_FAILURE_COUNTERS.items():
+            value = s.counters.get(counter, 0)
+            # Damage the disk already had when first seen is not news; only growth is.
+            if value and counter in new:
+                parts.append(f"{value} {label} (+{value - r.known.get(counter, 0)})")
+                problem = True
+        if s.wear_pct is not None:
+            parts.append(f"wear {s.wear_pct}%")
+        if s.wear_pct is not None and s.written_tb is not None:
+            parts.append(f"{s.written_tb:.1f} TB written")
+        if r.lcc_per_day is not None:
+            parts.append(f"parks {r.lcc_per_day:.0f}/day")
+            problem |= r.lcc_per_day > LCC_MAX_PER_DAY
+    elif d.device:
+        parts.append("SMART n/a")
+    icon = "⚠️" if problem else "✅"
+    return f"💿 <b>{html.escape(d.label)}</b> {icon} " + " · ".join(parts)
 
 
 # The USB flash drive holding the boot clone lives in a drawer, not in the Pi.
@@ -1210,7 +1328,8 @@ def _usb_clone_line() -> str:
     return f"💾 <b>USB clone:</b> ✅ {when} ({date})"
 
 
-# The root filesystem on the SD card. On 2026-09-21 the card corrupted file data
+# The root filesystem (the SD card until 2026-11-30, the SSD since). On 2026-09-21
+# the SD card corrupted file data
 # and part of the inode table silently: no I/O errors, only ext4 noticing bad
 # checksums once the files were read. dumpe2fs -h reads just the superblock, so
 # checking its error flag every cron pass is cheap and catches that the moment
@@ -1268,13 +1387,13 @@ def rootfs_has_errors(status: RootfsStatus) -> bool:
 
 def _rootfs_line(status: RootfsStatus) -> str:
     if not status.available:
-        return "💽 <b>SD filesystem:</b> unavailable"
+        return "💽 <b>Root filesystem:</b> unavailable"
     if rootfs_has_errors(status):
         return (
-            f"💽 <b>SD filesystem:</b> ⚠️ {html.escape(status.state)}"
+            f"💽 <b>Root filesystem:</b> ⚠️ {html.escape(status.state)}"
             f" · {status.errors} ext4 errors"
         )
-    return f"💽 <b>SD filesystem:</b> ✅ {html.escape(status.state)}"
+    return f"💽 <b>Root filesystem:</b> ✅ {html.escape(status.state)}"
 
 
 class IntegrityStatus(NamedTuple):

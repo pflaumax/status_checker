@@ -30,8 +30,11 @@ The Joplin, container and Pi-hole rows only appear when those features are confi
 🖥 CPU (1/5/15m): 0.00 0.00 0.00
 💾 RAM: 2.56G/7.87G
 💿 HDD: 253.6G free / 1.82T (86% used)
-🩺 Disk health: ✅ OK · 32°C · 6,257h
-💽 SD filesystem: ✅ clean
+💿 SSD ✅ 193G free (6%) · 37°C · wear 1% · 2.3 TB written · …
+💿 MSI ✅ 316G free (83%) · 37°C · parks 0/day
+💿 Armor ✅ 924G free (1%) · 39°C
+💿 HP ✅ not mounted (spare) · 36°C
+💽 Root filesystem: ✅ clean
 🧬 File integrity: ✅ 2d ago (2026-09-23)
 💾 USB clone: ✅ 3d ago (2026-09-21)
 🌡 Temp: 59.5°C
@@ -43,7 +46,9 @@ The Joplin, container and Pi-hole rows only appear when those features are confi
 
 - Load average over 1min, 5min, 15min — under 4.0 = healthy (Pi 5 has 4 cores)
 - RAM: actual usage / total (reads `/proc/meminfo`, excludes cache)
-- HDD: free / total on `/mnt/hdd` (shows total in TB when ≥ 1000G)
+- Disks: one line per entry in `DISKS` (`label=mount|device[|smartctl type]`): free
+  space, temperature, SMART failure counters, head parking per day (HDD), wear and
+  TB written (SSD). Without `DISKS` only `/mnt/hdd` with `SMART_DEVICE`
 - Temp icon switches to 🔥 above 75°C
 - Fan: real RPM from the Active Cooler's tachometer, plus the speed the kernel
   asks for. The kernel keeps the fan off below 50°C (it stops below 45°C once
@@ -53,7 +58,7 @@ The Joplin, container and Pi-hole rows only appear when those features are confi
   reports bad sectors for weeks before it stops working, so the line turns to
   ⚠️ with a count long before anything is lost. Needs `smartmontools`; the
   drive is set with `SMART_DEVICE` (empty disables the check).
-- SD filesystem: ext4's own error flag on the SD card, read from the
+- Root filesystem: ext4's own error flag on the system disk, read from the
   superblock with `dumpe2fs -h` (cheap, no disk scan). `ROOTFS_DEVICE`
   enables it. On 2026-09-21 the card corrupted files silently and this flag was
   the first thing that noticed
@@ -217,7 +222,9 @@ taking the file down with it.
 - CPU temperature ≥ 85°C (Pi 5 throttle point)
 - The fan reads 0 RPM while the CPU is at `FAN_ALERT_TEMP` (50°C) or above, twice, 5 seconds apart
 - CPU load average (15m) ≥ 4.0 (all 4 cores saturated)
-- HDD usage ≥ 90% on `/mnt/hdd`
+- A disk in `DISKS` is not mounted, ≥ 90% full, fails SMART, gains failure
+  counters beyond what it had when first seen, runs ≥ 55°C, parks its heads more
+  than `LCC_MAX_PER_DAY` (300) times a day, or an SSD is ≥ `SSD_WEAR_ALERT` (80%) worn
 - Tailscale is offline
 - A watched Docker container is not running, or the Docker daemon itself is unreachable
 - The SD card filesystem reports ext4 errors (checked every pass)

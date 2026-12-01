@@ -162,7 +162,7 @@ them means editing `_DEFAULT_CONTAINERS` (the Pi's `.env` sets no override).
 The probe goes out through Cloudflare (`https://joplin.pflaumax.dev`), so it also
 exercises the tunnel hostname rule, not just the local container.
 
-### SD card integrity
+### Root filesystem and file integrity
 
 Added after the SD card silently corrupted 97 package files and part of the
 inode table on 2026-09-21 (`reiberry-rbi-backup/docs/incident_2026-09-21_sd_corruption.md`).
@@ -286,8 +286,23 @@ Two rules keep it honest:
   could not talk to the device; higher bits flag conditions that still come
   with usable output, so never test `returncode != 0`.
 
-The counters in `SMART_FAILURE_COUNTERS` should be zero for the drive's whole
-life; any non-zero value alerts. Health shows as a line inside `/system` rather
+`DISKS` (since 2026-12-01) lists every disk as `label=mount|device[|type]`;
+`get_disk_reports()` gives one report per disk (mount, free space, SMART) and
+`/system` one line each. The type goes to `smartctl -d` (`sat` for the SSD behind
+its USB bridge). An empty mount means not mounted on purpose; a configured mount
+that is not a mount point alerts. Without `DISKS` the old single `SMART_DEVICE` on
+`/mnt/hdd` is used.
+
+`.disk_history.json` (gitignored, written only by the cron pass, `record=True`)
+keeps, per disk, the `SMART_FAILURE_COUNTERS` as first seen and 48h of
+`Load_Cycle_Count` samples. Only counters **above that baseline** alert: the HDD
+1TB Armor arrived with 72 reallocated sectors, which are not shown at all; growth
+shows as "N … (+k)" and alerts. To accept
+new damage, delete that disk's `baseline` from the file. The parking rate needs
+6h of samples; above `LCC_MAX_PER_DAY` (300) it alerts, because APM resets on
+power-up and the HDD 2TB MSI parked ~2,400 times a day at APM 128. SSD wear is
+`100 -` the normalised `Wear_Leveling_Count`; it alerts at `SSD_WEAR_ALERT` (80).
+All disk alerts share the `smart` key. Disk usage moved here from the `system` key. Health shows as a line inside `/system` rather
 than its own command — the command list is deliberately kept short.
 
 ### Speedtest ledger

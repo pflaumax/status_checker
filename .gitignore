@@ -69,3 +69,7 @@ htmlcov/
 
 .ruf_cache/
 .speedtest_history.jsonl
+
+# Disk history (SMART baselines, head parking samples)
+.disk_history.json
+.disk_history.tmp

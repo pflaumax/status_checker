@@ -36,7 +36,7 @@ from common import (
     get_integrity_status,
     get_pihole_status,
     get_rootfs_status,
-    get_smart_alerts,
+    get_disk_alerts,
     get_system_alerts,
     get_watched_devices,
     integrity_problem,
@@ -204,33 +204,32 @@ if WATCH_ENABLED:
         )
         _mark_alerted(state, key)
 
-# --- Drive health ---
-smart_alerts = get_smart_alerts()
-if smart_alerts:
+# --- Disks: mounts, space, SMART, head parking, SSD wear ---
+# Only this pass records the disk history (SMART baselines, Load_Cycle_Count).
+disk_alerts = get_disk_alerts(record=True)
+if disk_alerts:
     if _should_alert(state, "smart"):
-        send_message(
-            "🚨 <b>Drive health</b>\n\n" + "\n".join(smart_alerts) + f"\n\n🕐 {now}"
-        )
+        send_message("🚨 <b>Disks</b>\n\n" + "\n".join(disk_alerts) + f"\n\n🕐 {now}")
         _mark_alerted(state, "smart")
 else:
-    _clear_alert(state, "smart", "Drive health back to normal.")
+    _clear_alert(state, "smart", "Disks back to normal.")
 
-# --- SD card filesystem (ext4 error flag) ---
+# --- Root filesystem (ext4 error flag) ---
 # Unavailable is not damage: only a superblock that reports errors alerts.
 if ROOTFS_ENABLED:
     rootfs = get_rootfs_status()
     if rootfs_has_errors(rootfs):
         if _should_alert(state, "rootfs"):
             send_message(
-                "🚨 <b>SD card filesystem reports errors</b>\n\n"
+                "🚨 <b>Root filesystem reports errors</b>\n\n"
                 f"{_rootfs_line(rootfs)}\n\n"
-                "Files on the SD card may be damaged. Do not reboot yet: take fresh\n"
+                "Files on the system disk may be damaged. Do not reboot yet: take fresh\n"
                 "database dumps, then run a filesystem check (fsck) on the next boot.\n"
                 f"🕐 {now}"
             )
             _mark_alerted(state, "rootfs")
     elif rootfs.available:
-        _clear_alert(state, "rootfs", "SD card filesystem is clean again.")
+        _clear_alert(state, "rootfs", "Root filesystem is clean again.")
 
 # --- Weekly file integrity scan (dpkg -V) ---
 if INTEGRITY_ENABLED:
