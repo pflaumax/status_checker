@@ -30,9 +30,9 @@ The Joplin, container and Pi-hole rows only appear when those features are confi
 🖥 CPU (1/5/15m): 0.00 0.00 0.00
 💾 RAM: 2.56G/7.87G
 💿 HDD: 253.6G free / 1.82T (86% used)
-💿 SSD ✅ 193G free (6%) · 37°C · wear 1% · 2.3 TB written · …
+💿 SSD ✅ 193G free (6%) · 37°C · wear 1%
 💿 MSI ✅ 316G free (83%) · 37°C · parks 0/day
-💿 Armor ✅ 924G free (1%) · 39°C
+💿 ARM ✅ 924G free (1%) · 39°C
 💿 HP ✅ not mounted (spare) · 36°C
 💽 Root filesystem: ✅ clean
 🧬 File integrity: ✅ 2d ago (2026-09-23)
@@ -47,8 +47,8 @@ The Joplin, container and Pi-hole rows only appear when those features are confi
 - Load average over 1min, 5min, 15min — under 4.0 = healthy (Pi 5 has 4 cores)
 - RAM: actual usage / total (reads `/proc/meminfo`, excludes cache)
 - Disks: one line per entry in `DISKS` (`label=mount|device[|smartctl type]`): free
-  space, temperature, SMART failure counters, head parking per day (HDD), wear and
-  TB written (SSD). Without `DISKS` only `/mnt/hdd` with `SMART_DEVICE`
+  space, temperature, SMART failure counters, head parking per day (HDD), wear (SSD: share of its rated
+  write endurance used). Without `DISKS` only `/mnt/hdd` with `SMART_DEVICE`
 - Temp icon switches to 🔥 above 75°C
 - Fan: real RPM from the Active Cooler's tachometer, plus the speed the kernel
   asks for. The kernel keeps the fan off below 50°C (it stops below 45°C once

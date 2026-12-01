@@ -1282,8 +1282,6 @@ def _disk_line(r: DiskReport) -> str:
                 problem = True
         if s.wear_pct is not None:
             parts.append(f"wear {s.wear_pct}%")
-        if s.wear_pct is not None and s.written_tb is not None:
-            parts.append(f"{s.written_tb:.1f} TB written")
         if r.lcc_per_day is not None:
             parts.append(f"parks {r.lcc_per_day:.0f}/day")
             problem |= r.lcc_per_day > LCC_MAX_PER_DAY
