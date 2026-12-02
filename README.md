@@ -247,7 +247,7 @@ Example alert:
 🚨 Critical Raspberry Pi state!
 
 🔥 Critical temperature: 86.2°C
-⚠️ CPU overloaded for 15m+! (Load: 4.7)
+⚠️ CPU overloaded for 15m+! (Load: 4.7, CPU busy 93%)
 
 🕐 18:03
 ```

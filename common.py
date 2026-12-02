@@ -779,7 +779,32 @@ def get_system_message() -> str:
 
 TEMP_THRESHOLD = float(config.get("TEMP_THRESHOLD", "85.0"))
 LOAD_THRESHOLD = float(config.get("LOAD_THRESHOLD", "4.0"))
+CPU_BUSY_THRESHOLD = float(config.get("CPU_BUSY_THRESHOLD", "70") or 70)
 DISK_THRESHOLD = float(config.get("DISK_THRESHOLD", "90.0"))
+
+
+def _cpu_busy_percent(interval: float = 1.0) -> float | None:
+    """Share of CPU time spent working over `interval` seconds, all cores together.
+
+    Idle and iowait both count as not busy: iowait is a CPU with nothing to run
+    while it waits for a disk, which the load average counts as load anyway.
+    """
+
+    def sample() -> tuple[int, int]:
+        with open("/proc/stat") as f:
+            # cpu  user nice system idle iowait irq softirq steal
+            fields = [int(v) for v in f.readline().split()[1:9]]
+        return sum(fields) - fields[3] - fields[4], sum(fields)
+
+    try:
+        busy_1, total_1 = sample()
+        time.sleep(interval)
+        busy_2, total_2 = sample()
+    except (OSError, ValueError, IndexError):
+        return None
+    if total_2 <= total_1:
+        return None
+    return 100 * (busy_2 - busy_1) / (total_2 - total_1)
 
 
 def get_system_alerts() -> list[str]:
@@ -795,7 +820,17 @@ def get_system_alerts() -> list[str]:
     if load_str != "N/A":
         load_15m = float(load_str.split()[2])
         if load_15m >= LOAD_THRESHOLD:
-            alerts.append(f"⚠️ <b>CPU overloaded for 15m+!</b> (Load: {load_15m})")
+            # Linux counts tasks waiting on disk I/O in the load average, so a long
+            # copy to an HDD reads as load 4-5 while the CPU is mostly idle (Time
+            # Machine's first backup, 2026-12-01: load 4.5 at 45% iowait). Alert only
+            # when the CPU itself is busy. PSI (/proc/pressure/cpu) would tell the
+            # two apart directly, but the Pi kernel has it disabled.
+            busy = _cpu_busy_percent()
+            if busy is None or busy >= CPU_BUSY_THRESHOLD:
+                shown = f"Load: {load_15m}"
+                if busy is not None:
+                    shown += f", CPU busy {busy:.0f}%"
+                alerts.append(f"⚠️ <b>CPU overloaded for 15m+!</b> ({shown})")
     return alerts
 
 

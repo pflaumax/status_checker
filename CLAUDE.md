@@ -337,7 +337,7 @@ becoming two networks.
 
 `common.py` loads `.env` with `dotenv_values` (not `os.environ`) at import time, and `_require()` raises `ValueError` for a missing `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, or `WEBSITE_URL`. **Importing `common.py` without a populated `.env` fails immediately** — copy `.env.example` first. `CHAT_ID` stays a string and is compared as one.
 
-Thresholds (`TEMP_THRESHOLD`, `FAN_ALERT_TEMP`, `LOAD_THRESHOLD`, `DISK_THRESHOLD`) and `LAN_IP` are optional env vars with defaults in `common.py`.
+Thresholds (`TEMP_THRESHOLD`, `FAN_ALERT_TEMP`, `LOAD_THRESHOLD`, `CPU_BUSY_THRESHOLD`, `DISK_THRESHOLD`) and `LAN_IP` are optional env vars with defaults in `common.py`. The CPU alert needs both: a 15-minute load average at or above `LOAD_THRESHOLD` and, in a one-second `/proc/stat` sample, the CPU busy at or above `CPU_BUSY_THRESHOLD` percent (idle and iowait excluded). The load average alone counts tasks waiting on disk I/O, so a long HDD copy looked like an overloaded CPU.
 
 ### Messages are HTML
 
