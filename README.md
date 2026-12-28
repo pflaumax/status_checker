@@ -72,7 +72,12 @@ The Joplin, container and Pi-hole rows only appear when those features are confi
   `USB_CLONE_MAX_DAYS` (30) days on the line turns ⚠️ and the cron pass sends one
   reminder a day until a fresh clone. The date is read from `USB_CLONE_STAMP`,
   written by `reiberry-rbi-backup/scripts/weekly-clone.sh`; empty disables it. Use its
-  `/dev/disk/by-id/` path, not `/dev/sdX`: the letters swap between boots
+  `/dev/disk/by-id/` path, not `/dev/sdX`: the letters swap between boots.
+  With `USB_CLONE_DRIVE` set, the cron pass also says when a clone is done and asks
+  for the drive once a day while it stays in the Pi
+- Updates: packages waiting on the host, how many are security fixes, and whether
+  they need a reboot. Read from `UPDATES_STATE`, written on the 28th of each month by
+  `reiberry-rbi-backup/scripts/check-updates.sh`, which installs nothing. Empty disables it
 - DB dumps: age of the newest file in each `DUMP_DIRS` directory (the nightly
   dumps of the site and Joplin). ⚠️ and one alert a day once any is older
   than `DUMP_MAX_HOURS` (26) or missing. Empty `DUMP_DIRS` disables it
@@ -230,6 +235,8 @@ taking the file down with it.
 - The SD card filesystem reports ext4 errors (checked every pass)
 - The integrity scan found corrupted package files, did not finish (the alert carries dpkg's error), or has not run for `INTEGRITY_MAX_DAYS`
 - The USB clone is older than 30 days (a daily reminder to plug in the flash drive)
+- A USB clone has just finished, or the flash drive is still in the Pi a day later
+- Package updates are waiting (one short message per monthly check), or the check failed or has not run for `UPDATES_MAX_DAYS` (35)
 - Joplin Server does not answer `/api/ping` (needs `JOPLIN_URL`; separate from its containers)
 - The drive reports bad sectors, cable errors, a failed self-assessment, or runs hot
 - Pi-hole is not responding, or rejects the password (reported as separate causes)

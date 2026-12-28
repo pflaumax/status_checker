@@ -17,6 +17,8 @@ from common import (
     RESTIC_ENABLED,
     ROOTFS_ENABLED,
     SERVICES,
+    UPDATES_ENABLED,
+    USB_CLONE_DRIVE,
     USB_CLONE_ENABLED,
     USB_CLONE_MAX_DAYS,
     WATCH_ENABLED,
@@ -38,6 +40,8 @@ from common import (
     get_rootfs_status,
     get_disk_alerts,
     get_system_alerts,
+    get_update_status,
+    get_usb_clone_stamp,
     get_watched_devices,
     integrity_problem,
     ping,
@@ -45,7 +49,9 @@ from common import (
     rootfs_has_errors,
     send_message,
     stale_dumps,
+    updates_problem,
     usb_clone_overdue,
+    usb_drive_present,
 )
 
 COOLDOWN = 24 * 3600  # 24 hours
@@ -254,6 +260,24 @@ if INTEGRITY_ENABLED:
     else:
         _clear_alert(state, "integrity", "File integrity scan is clean again.")
 
+# --- USB clone finished, drive still in the Pi ---
+# A changed stamp while the drive is in means a clone has just finished; from then
+# on this asks for the drive once a day until it is out. A drive waiting for its
+# clone (plugged in on Saturday, cloned on Sunday) keeps the old stamp and stays quiet.
+if USB_CLONE_ENABLED and USB_CLONE_DRIVE:
+    stamp = get_usb_clone_stamp()
+    if not usb_drive_present():
+        state["usb_clone:stamp"] = stamp
+        state.pop("usb_clone:remove", None)
+    elif stamp and stamp != state.get("usb_clone:stamp"):
+        send_message("💾 <b>Clone ready</b>\nTake the flash drive out.")
+        state["usb_clone:stamp"] = stamp
+        _mark_alerted(state, "usb_clone:remove")
+        state.pop("usb_clone", None)  # this message already says the clone is fresh
+    elif "usb_clone:remove" in state and _should_alert(state, "usb_clone:remove"):
+        send_message("💾 <b>Flash drive is still in the Pi</b>\nThe clone is done, take it out.")
+        _mark_alerted(state, "usb_clone:remove")
+
 # --- USB clone reminder ---
 # The flash drive is kept out of the Pi, so an old clone is expected to happen;
 # this nags once a day (COOLDOWN) until a fresh clone clears it.
@@ -270,6 +294,31 @@ if USB_CLONE_ENABLED:
             _mark_alerted(state, "usb_clone")
     else:
         _clear_alert(state, "usb_clone", "USB clone is up to date again.")
+
+# --- Monthly package updates ---
+# One message per check, so pending updates are mentioned once a month and never
+# nag. Only a check that failed or stopped running alerts like the rest.
+if UPDATES_ENABLED:
+    pending = get_update_status()
+    problem = updates_problem(pending)
+    if problem:
+        if _should_alert(state, "updates"):
+            send_message(
+                f"📦 <b>Update check:</b> {html.escape(problem)}\n"
+                "Check <code>journalctl -t update-check</code> on the Pi."
+            )
+            _mark_alerted(state, "updates")
+    elif pending:
+        _clear_alert(state, "updates", "Update check works again.")
+        if pending.time != state.get("updates:seen"):
+            if pending.updates:
+                reboot = "🔄 Reboot needed" if pending.reboot else "No reboot"
+                send_message(
+                    f"📦 <b>Updates: {pending.updates}</b>\n"
+                    f"🔒 Security: {pending.security}\n"
+                    f"{reboot}"
+                )
+            state["updates:seen"] = pending.time
 
 # --- Nightly database dumps ---
 if DUMPS_ENABLED:

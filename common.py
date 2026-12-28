@@ -763,6 +763,8 @@ def get_system_message() -> str:
         lines.append(_integrity_line(get_integrity_status()))
     if USB_CLONE_ENABLED:
         lines.append(_usb_clone_line())
+    if UPDATES_ENABLED:
+        lines.append(_updates_line(get_update_status()))
     if DUMPS_ENABLED:
         lines.append(_dumps_line(get_dump_ages()))
     if RESTIC_ENABLED:
@@ -1333,6 +1335,21 @@ def _disk_line(r: DiskReport) -> str:
 USB_CLONE_STAMP = config.get("USB_CLONE_STAMP") or ""
 USB_CLONE_MAX_DAYS = int(config.get("USB_CLONE_MAX_DAYS", "30") or 30)
 USB_CLONE_ENABLED = bool(USB_CLONE_STAMP)
+# /dev/disk/by-id path of that drive. With it the bot can say when a clone is done
+# and the drive can come out. Empty or absent disables only that part.
+USB_CLONE_DRIVE = config.get("USB_CLONE_DRIVE") or ""
+
+
+def usb_drive_present() -> bool:
+    return bool(USB_CLONE_DRIVE) and Path(USB_CLONE_DRIVE).exists()
+
+
+def get_usb_clone_stamp() -> str:
+    """The raw stamp, to tell one clone from the next; "" if there is none."""
+    try:
+        return Path(USB_CLONE_STAMP).read_text().strip()
+    except Exception:
+        return ""
 
 
 def get_usb_clone_age() -> tuple[int, str] | None:
@@ -1358,7 +1375,64 @@ def _usb_clone_line() -> str:
     when = "today" if days == 0 else f"{days}d ago"
     if days >= USB_CLONE_MAX_DAYS:
         return f"💾 <b>USB clone:</b> ⚠️ {when} ({date}) — plug in the flash drive"
-    return f"💾 <b>USB clone:</b> ✅ {when} ({date})"
+    inserted = " · drive is in the Pi" if usb_drive_present() else ""
+    return f"💾 <b>USB clone:</b> ✅ {when} ({date}){inserted}"
+
+
+# Written monthly by reiberry-rbi-backup/scripts/check-updates.sh, which refreshes
+# the package lists and simulates an upgrade. Nothing here installs anything.
+# Empty or absent disables it.
+UPDATES_STATE = config.get("UPDATES_STATE") or ""
+UPDATES_MAX_DAYS = int(config.get("UPDATES_MAX_DAYS", "35") or 35)
+UPDATES_ENABLED = bool(UPDATES_STATE)
+
+
+class UpdateStatus(NamedTuple):
+    time: str  # raw timestamp of the check, to report each check once
+    days: int
+    updates: int
+    security: int
+    reboot: bool
+    error: str
+
+
+def get_update_status() -> UpdateStatus | None:
+    """The last monthly update check, or None if it never ran or is unreadable."""
+    try:
+        data = json.loads(Path(UPDATES_STATE).read_text())
+        when = datetime.strptime(data["time"], "%Y-%m-%dT%H:%M:%S%z")
+        return UpdateStatus(
+            data["time"],
+            (datetime.now(when.tzinfo) - when).days,
+            int(data["updates"]),
+            int(data["security"]),
+            bool(data["reboot"]),
+            str(data.get("error") or ""),
+        )
+    except Exception:
+        return None
+
+
+def updates_problem(status: UpdateStatus | None) -> str | None:
+    """Why the check itself needs attention; pending updates are not a problem."""
+    if status is None:
+        return "no update check recorded"
+    if status.error:
+        return status.error
+    if status.days >= UPDATES_MAX_DAYS:
+        return f"last update check was {status.days} days ago"
+    return None
+
+
+def _updates_line(status: UpdateStatus | None) -> str:
+    problem = updates_problem(status)
+    if status is None or problem:
+        return f"📦 <b>Updates:</b> ⚠️ {html.escape(problem or '')}"
+    when = "today" if status.days == 0 else f"{status.days}d ago"
+    if not status.updates:
+        return f"📦 <b>Updates:</b> ✅ none ({when})"
+    reboot = " · reboot" if status.reboot else ""
+    return f"📦 <b>Updates:</b> {status.updates} · {status.security} security{reboot} ({when})"
 
 
 # The root filesystem (the SD card until 2026-11-30, the SSD since). On 2026-09-21

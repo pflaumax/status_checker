@@ -193,6 +193,21 @@ or absent**, like `JOPLIN_URL`, so a pull before the `.env` edit sends no false 
 An old clone is expected, so the reminder is phrased as one and uses the normal
 24h cooldown; its recovery message fires once a fresh clone lands.
 
+`USB_CLONE_DRIVE` (the drive's by-id path) adds the other half: "Clone ready" when
+the stamp changes while the drive is in, then one reminder a day until it is out.
+The last stamp seen is kept under `usb_clone:stamp`, so a drive that is still waiting
+for its Sunday clone stays quiet. The drive must not stay in: the Pi boots from USB
+first (`BOOT_ORDER=0xf14`) and the clone is bootable.
+
+### Package updates
+
+`UPDATES_STATE` is the JSON that `reiberry-rbi-backup/scripts/check-updates.sh` writes
+on the 28th of each month (`time`, `updates`, `security`, `reboot`, `error`). Nothing
+installs updates automatically, on purpose. Each check is reported **once**
+(`updates:seen` holds its timestamp), in three short lines, because the owner wants a
+monthly note rather than a nag. The `updates` key is only for the check itself: failed,
+missing, or older than `UPDATES_MAX_DAYS` (35).
+
 ### Database dumps and the heartbeat
 
 The dump scripts (`reiberry-rbi-backup/scripts/backup-website-db.sh`,
@@ -345,7 +360,7 @@ Thresholds (`TEMP_THRESHOLD`, `FAN_ALERT_TEMP`, `LOAD_THRESHOLD`, `CPU_BUSY_THRE
 
 ### Alert state machine
 
-`status_checker.py` keeps `.alert_state.json` (gitignored): `key -> epoch of last alert`. Keys are `service:<name>`, `container:<name>`, `website`, `joplin`, `rootfs`, `integrity`, `usb_clone`, `device:<alias>`, `system`, `tailscale`. Presence of a key means "currently in alert". A problem re-notifies only after `COOLDOWN` (24h); clearing a key sends the ✅ recovery message. Every new check needs both the alert branch and the `_clear_alert` branch, or it will never recover.
+`status_checker.py` keeps `.alert_state.json` (gitignored): `key -> epoch of last alert`. Keys are `service:<name>`, `container:<name>`, `website`, `joplin`, `rootfs`, `integrity`, `usb_clone`, `updates`, `device:<alias>`, `system`, `tailscale`. Presence of a key means "currently in alert". A problem re-notifies only after `COOLDOWN` (24h); clearing a key sends the ✅ recovery message. Every new check needs both the alert branch and the `_clear_alert` branch, or it will never recover.
 
 ### Extending
 
