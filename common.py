@@ -1394,6 +1394,8 @@ class UpdateStatus(NamedTuple):
     security: int
     reboot: bool
     error: str
+    docker: list[str]  # "joplin-server 3.8.1": containers with a newer release
+    docker_failed: list[str]  # containers whose version could not be checked
 
 
 def get_update_status() -> UpdateStatus | None:
@@ -1408,6 +1410,8 @@ def get_update_status() -> UpdateStatus | None:
             int(data["security"]),
             bool(data["reboot"]),
             str(data.get("error") or ""),
+            [f"{c['name']} {c['latest']}" for c in data.get("docker") or []],
+            [str(name) for name in data.get("docker_failed") or []],
         )
     except Exception:
         return None
@@ -1429,10 +1433,23 @@ def _updates_line(status: UpdateStatus | None) -> str:
     if status is None or problem:
         return f"📦 <b>Updates:</b> ⚠️ {html.escape(problem or '')}"
     when = "today" if status.days == 0 else f"{status.days}d ago"
-    if not status.updates:
-        return f"📦 <b>Updates:</b> ✅ none ({when})"
-    reboot = " · reboot" if status.reboot else ""
-    return f"📦 <b>Updates:</b> {status.updates} · {status.security} security{reboot} ({when})"
+    if status.updates:
+        reboot = " · reboot" if status.reboot else ""
+        line = f"📦 <b>Updates:</b> {status.updates} · {status.security} security{reboot} ({when})"
+    else:
+        line = f"📦 <b>Updates:</b> ✅ none ({when})"
+    docker = _docker_updates_text(status)
+    return f"{line}\n{docker}" if docker else line
+
+
+def _docker_updates_text(status: UpdateStatus) -> str:
+    """One or two short lines for /system and the monthly message, empty when all is current."""
+    lines = []
+    if status.docker:
+        lines.append(f"🐳 <b>New versions:</b> {html.escape(', '.join(status.docker))}")
+    if status.docker_failed:
+        lines.append(f"🐳 <b>Not checked:</b> {html.escape(', '.join(status.docker_failed))}")
+    return "\n".join(lines)
 
 
 # The root filesystem (the SD card until 2026-11-30, the SSD since). On 2026-09-21

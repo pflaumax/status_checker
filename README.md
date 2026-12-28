@@ -236,7 +236,7 @@ taking the file down with it.
 - The integrity scan found corrupted package files, did not finish (the alert carries dpkg's error), or has not run for `INTEGRITY_MAX_DAYS`
 - The USB clone is older than 30 days (a daily reminder to plug in the flash drive)
 - A USB clone has just finished, or the flash drive is still in the Pi a day later
-- Package updates are waiting (one short message per monthly check), or the check failed or has not run for `UPDATES_MAX_DAYS` (35)
+- Package updates are waiting or a container has a newer release (one short message each per monthly check), or the check failed or has not run for `UPDATES_MAX_DAYS` (35)
 - Joplin Server does not answer `/api/ping` (needs `JOPLIN_URL`; separate from its containers)
 - The drive reports bad sectors, cable errors, a failed self-assessment, or runs hot
 - Pi-hole is not responding, or rejects the password (reported as separate causes)

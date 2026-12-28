@@ -202,7 +202,8 @@ first (`BOOT_ORDER=0xf14`) and the clone is bootable.
 ### Package updates
 
 `UPDATES_STATE` is the JSON that `reiberry-rbi-backup/scripts/check-updates.sh` writes
-on the 28th of each month (`time`, `updates`, `security`, `reboot`, `error`). Nothing
+on the 28th of each month (`time`, `updates`, `security`, `reboot`, `error`, and since 2026-12-28 `docker` and
+`docker_failed`: containers with a newer release, and those that could not be checked). Nothing
 installs updates automatically, on purpose. Each check is reported **once**
 (`updates:seen` holds its timestamp), in three short lines, because the owner wants a
 monthly note rather than a nag. The `updates` key is only for the check itself: failed,

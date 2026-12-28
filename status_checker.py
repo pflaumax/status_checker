@@ -22,6 +22,7 @@ from common import (
     USB_CLONE_ENABLED,
     USB_CLONE_MAX_DAYS,
     WATCH_ENABLED,
+    _docker_updates_text,
     _dump_age_text,
     _get_tailscale_ip,
     _rootfs_line,
@@ -318,6 +319,9 @@ if UPDATES_ENABLED:
                     f"🔒 Security: {pending.security}\n"
                     f"{reboot}"
                 )
+            docker_text = _docker_updates_text(pending)
+            if docker_text:
+                send_message(docker_text)
             state["updates:seen"] = pending.time
 
 # --- Nightly database dumps ---
